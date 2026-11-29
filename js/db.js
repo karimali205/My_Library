@@ -6,7 +6,7 @@ import { sanitizeBook } from './models.js';
 import { realPhotoBooks } from './data/library-books.js';
 
 const DB_NAME = 'MyLibraryDB';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 
 let dbInstance = null;
 
@@ -50,6 +50,13 @@ export async function getDB() {
       // 5. Audits store
       if (!db.objectStoreNames.contains('inventory_audits')) {
         db.createObjectStore('inventory_audits', { keyPath: 'id' });
+      }
+
+      // 6. Cairo Book Fair store
+      if (!db.objectStoreNames.contains('book_fair_items')) {
+        const fairStore = db.createObjectStore('book_fair_items', { keyPath: 'id' });
+        fairStore.createIndex('hall', 'hall', { unique: false });
+        fairStore.createIndex('status', 'status', { unique: false });
       }
     };
 
@@ -261,6 +268,47 @@ export async function deleteWishlistItem(id) {
   return true;
 }
 
+// ---------------- CAIRO BOOK FAIR ---------------- //
+
+export async function getBookFairItems() {
+  const db = await getDB();
+  return new Promise((resolve, reject) => {
+    const transaction = db.transaction('book_fair_items', 'readonly');
+    const store = transaction.objectStore('book_fair_items');
+    const request = store.getAll();
+    request.onsuccess = () => resolve(request.result || []);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+export async function saveBookFairItem(item) {
+  if (!item.id) {
+    item.id = 'fair_' + Date.now() + '_' + Math.random().toString(36).substr(2, 6);
+  }
+  if (!item.createdAt) {
+    item.createdAt = new Date().toISOString();
+  }
+  item.updatedAt = new Date().toISOString();
+  await tx('book_fair_items', 'readwrite', (store) => {
+    store.put(item);
+  });
+  return item;
+}
+
+export async function deleteBookFairItem(id) {
+  await tx('book_fair_items', 'readwrite', (store) => {
+    store.delete(id);
+  });
+  return true;
+}
+
+export async function clearBookFairItems() {
+  await tx('book_fair_items', 'readwrite', (store) => {
+    store.clear();
+  });
+  return true;
+}
+
 // ---------------- SNAPSHOTS (ROLLBACK) ---------------- //
 
 export async function createSnapshot(label = 'Manual / System') {
@@ -418,7 +466,7 @@ export async function wipeAllData() {
   const db = await getDB();
   return new Promise((resolve, reject) => {
     const transaction = db.transaction(
-      ['books', 'wishlist', 'snapshots', 'settings', 'inventory_audits'],
+      ['books', 'wishlist', 'snapshots', 'settings', 'inventory_audits', 'book_fair_items'],
       'readwrite'
     );
     transaction.objectStore('books').clear();
@@ -426,6 +474,7 @@ export async function wipeAllData() {
     transaction.objectStore('snapshots').clear();
     transaction.objectStore('settings').clear();
     transaction.objectStore('inventory_audits').clear();
+    transaction.objectStore('book_fair_items').clear();
 
     transaction.oncomplete = () => {
       localStorage.clear();

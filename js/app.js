@@ -19,6 +19,7 @@ import { renderSeriesView } from './views/series.js';
 import { renderCollectionsView } from './views/collections.js';
 import { renderLoansView } from './views/loans.js';
 import { renderWishlistView } from './views/wishlist.js';
+import { renderBookFairView } from './views/book-fair.js';
 import { renderMapView } from './views/map.js';
 import { renderStatsView } from './views/stats.js';
 import { renderInventoryView } from './views/inventory.js';
@@ -76,6 +77,9 @@ async function renderCurrentView() {
       break;
     case 'wishlist':
       await renderWishlistView(mount, navigateTo);
+      break;
+    case 'book-fair':
+      await renderBookFairView(mount, navigateTo, routeParams);
       break;
     case 'map':
       await renderMapView(mount, navigateTo);
@@ -146,6 +150,7 @@ function renderShellStrings() {
     { route: 'series', label: t('navSeries') },
     { route: 'collections', label: t('navCollections') },
     { route: 'wishlist', label: t('navWishlist') },
+    { route: 'book-fair', label: t('navBookFair') },
     { route: 'map', label: t('navMap') },
     { route: 'stats', label: t('navStats') },
     { route: 'inventory', label: t('navInventory') },
@@ -157,7 +162,7 @@ function renderShellStrings() {
     if (link) link.textContent = item.label;
 
     const bLink = document.querySelector(`#bottom-nav .bottom-nav-item[data-route="${item.route}"] .bottom-nav-label`);
-    if (bLink) bLink.textContent = item.label;
+    if (bLink) bLink.textContent = item.route === 'book-fair' ? t('navBookFairShort') : item.label;
   });
 }
 

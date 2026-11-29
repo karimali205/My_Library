@@ -17,7 +17,9 @@ import {
   requestStoragePersistence,
   getStorageEstimate,
   getSetting,
-  setSetting
+  setSetting,
+  getBookFairItems,
+  saveBookFairItem
 } from '../db.js';
 import { t, setLanguage, getLanguage, isRTL, formatDate, formatNumber } from '../i18n.js';
 import { getThemeState, updateThemeState, THEMES } from '../themes.js';
@@ -550,10 +552,14 @@ export async function renderSettingsView(container, navigateTo, params = {}) {
     if (btnExpJson) {
       btnExpJson.addEventListener('click', async () => {
         const currentBooks = await getAllBooks(true);
+        const fairItems = await getBookFairItems();
+        const fairConfig = await getSetting('bookFairConfig', null);
         const exportObj = {
-          version: '1.0.0',
+          version: '1.1.0',
           exportedAt: new Date().toISOString(),
-          books: currentBooks
+          books: currentBooks,
+          bookFairItems: fairItems,
+          bookFairConfig: fairConfig
         };
         downloadFile(JSON.stringify(exportObj, null, 2), `my-library-${new Date().toISOString().split('T')[0]}.json`, 'application/json');
         await setSetting('lastBackupDate', new Date().toISOString());
@@ -593,6 +599,14 @@ export async function renderSettingsView(container, navigateTo, params = {}) {
               if (Array.isArray(importedBooks)) {
                 await createSnapshot('Before JSON Import');
                 await saveBooksBatch(importedBooks);
+                if (Array.isArray(parsed.bookFairItems)) {
+                  for (const item of parsed.bookFairItems) {
+                    await saveBookFairItem(item);
+                  }
+                }
+                if (parsed.bookFairConfig) {
+                  await setSetting('bookFairConfig', parsed.bookFairConfig);
+                }
                 alert(`Successfully imported ${importedBooks.length} books!`);
                 navigateTo('library');
               }

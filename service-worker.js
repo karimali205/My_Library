@@ -1,4 +1,4 @@
-const CACHE_NAME = 'my-library-cache-v2.0.0';
+const CACHE_NAME = 'my-library-cache-v2.2.0';
 
 const ASSETS_TO_CACHE = [
   './',
@@ -26,6 +26,7 @@ const ASSETS_TO_CACHE = [
   './js/views/collections.js',
   './js/views/loans.js',
   './js/views/wishlist.js',
+  './js/views/book-fair.js',
   './js/views/map.js',
   './js/views/stats.js',
   './js/views/inventory.js',
@@ -36,6 +37,7 @@ const ASSETS_TO_CACHE = [
   './js/utils/barcode.js',
   './js/utils/qrcode.js',
   './js/utils/csv-excel.js',
+  './js/utils/pdf-publisher-parser.js',
   './js/utils/github-sync.js',
   './js/utils/print.js'
 ];
