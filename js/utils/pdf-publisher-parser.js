@@ -225,14 +225,14 @@ function extractPublishersFromRows(rows) {
 
       // Skip serial numbers at start like "1" or "123"
       if (/^\d{1,4}$/.test(clean)) {
-        if (hall === 'unassigned' && ['1', '2', '3', '4', '5'].includes(clean) && nameCandidates.length > 0) {
+        if (hall === 'unassigned' && ['1', '2', '3', '4', '5', '6'].includes(clean) && nameCandidates.length > 0) {
           hall = `hall_${clean}`;
         }
         continue;
       }
 
-      // Hall pattern: قاعة 2 or Hall 3
-      const hallMatch = clean.match(/(?:قاعة|صالة|hall)\s*([1-5])/i);
+      // Hall pattern: قاعة 1..6 or Hall 1..6
+      const hallMatch = clean.match(/(?:قاعة|صالة|hall)\s*([1-6])/i);
       if (hallMatch) {
         hall = `hall_${hallMatch[1]}`;
         continue;
@@ -289,7 +289,7 @@ export function exportPublishersToCSV(publishers) {
   const headers = ['اسم الدار', 'التصنيف', 'القاعة', 'الجناح', 'ملاحظات'];
   const hallNames = {
     hall_1: 'قاعة 1', hall_2: 'قاعة 2', hall_3: 'قاعة 3',
-    hall_4: 'قاعة 4', hall_5: 'قاعة 5', unassigned: 'غير محدد'
+    hall_4: 'قاعة 4', hall_5: 'قاعة 5', hall_6: 'قاعة 6', unassigned: 'غير محدد'
   };
   const lines = [headers.join(',')];
 

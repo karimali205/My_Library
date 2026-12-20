@@ -19,6 +19,7 @@ import {
 import { createEmptyBook, DEFAULT_CATEGORIES, getCategoryLabel } from '../models.js';
 import { isRTL, normalizeSearch, formatNumber } from '../i18n.js';
 import { downloadFile } from '../utils/csv-excel.js';
+import { CIBF_2027_PUBLISHERS } from '../data/cibf-2027-publishers.js';
 import {
   PUBLISHER_CATEGORIES,
   getPublisherCategoryMeta,
@@ -34,6 +35,7 @@ const HALL_OPTIONS = [
   { id: 'hall_3', label: 'قاعة 3' },
   { id: 'hall_4', label: 'قاعة 4' },
   { id: 'hall_5', label: 'قاعة 5' },
+  { id: 'hall_6', label: 'قاعة 6' },
   { id: 'unassigned', label: 'قاعة غير محددة' }
 ];
 
@@ -54,8 +56,10 @@ let activeSubTab = 'plan'; // 'plan' | 'publishers' | 'events'
 let groupBy = 'hall'; // 'hall' | 'publisher' | 'none'
 let statusFilter = 'all'; // 'all' | 'pending' | 'purchased' | 'out_of_stock' | 'high'
 let searchQuery = '';
-let pubCatFilter = 'all';
+let pubCatFilter = 'featured'; // 'featured' | 'all' | category id
+let pubHallFilter = 'all'; // 'all' | 'hall_1'..'hall_6'
 let pubSearchQuery = '';
+let pubDisplayLimit = 60;
 
 export async function renderBookFairView(container, navigateTo) {
   const [libraryBooks, fairItems, wishlist, savedConfig] = await Promise.all([
@@ -66,11 +70,26 @@ export async function renderBookFairView(container, navigateTo) {
   ]);
 
   const config = {
-    edition: savedConfig?.edition || 'الدورة 57 - معرض القاهرة الدولي للكتاب',
+    edition: savedConfig?.edition || 'معرض القاهرة الدولي للكتاب 2027',
     budget: Number(savedConfig?.budget) || 3000,
     publishers: Array.isArray(savedConfig?.publishers) ? savedConfig.publishers : [],
-    events: Array.isArray(savedConfig?.events) ? savedConfig.events : []
+    events: Array.isArray(savedConfig?.events) ? savedConfig.events : [],
+    cibf2027Seeded: Boolean(savedConfig?.cibf2027Seeded)
   };
+
+  // Auto-seed offline CIBF 2027 directory (930 publishers across Halls 1..6 + featured maps)
+  if (!config.cibf2027Seeded && CIBF_2027_PUBLISHERS.length > 0) {
+    const existingKeys = new Set(config.publishers.map(p => `${p.hall}_${p.booth}_${normalizeSearch(p.name)}`));
+    for (const pub of CIBF_2027_PUBLISHERS) {
+      const key = `${pub.hall}_${pub.booth}_${normalizeSearch(pub.name)}`;
+      if (!existingKeys.has(key)) {
+        config.publishers.push({ ...pub });
+        existingKeys.add(key);
+      }
+    }
+    config.cibf2027Seeded = true;
+    await setSetting('bookFairConfig', config);
+  }
 
   // Precompute normalized library titles for fast duplicate detection
   const libraryTitleMap = buildLibraryLookup(libraryBooks);
@@ -347,14 +366,25 @@ function renderFairItemCard(item, libraryTitleMap) {
 function renderPublishersSubTab(publishers) {
   const filteredPubs = publishers.filter(p => {
     const cat = p.category || classifyPublisher(p.name, p.notes);
-    if (pubCatFilter !== 'all' && cat !== pubCatFilter) return false;
+    if (pubCatFilter === 'featured' && !p.isFeatured) return false;
+    if (pubCatFilter !== 'all' && pubCatFilter !== 'featured' && cat !== pubCatFilter) return false;
+    if (pubHallFilter !== 'all' && p.hall !== pubHallFilter) return false;
     if (pubSearchQuery.trim()) {
       const q = normalizeSearch(pubSearchQuery);
-      const hay = normalizeSearch(`${p.name} ${p.booth || ''} ${p.notes || ''}`);
+      const hay = normalizeSearch(`${p.name} ${p.booth || ''} ${p.notes || ''} ${p.specialty || ''}`);
       if (!hay.includes(q)) return false;
     }
     return true;
   });
+
+  // Sort featured first, then by hall and booth
+  const sortedPubs = [...filteredPubs].sort((a, b) => {
+    if (Boolean(b.isFeatured) !== Boolean(a.isFeatured)) return b.isFeatured ? 1 : -1;
+    return (a.hall || '').localeCompare(b.hall || '') || (a.booth || '').localeCompare(b.booth || '', undefined, { numeric: true });
+  });
+
+  const visiblePubs = sortedPubs.slice(0, pubDisplayLimit);
+  const featuredCount = publishers.filter(p => p.isFeatured).length;
 
   // Count per category
   const catCounts = {};
@@ -367,7 +397,7 @@ function renderPublishersSubTab(publishers) {
   return `
     <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: var(--space-md); flex-wrap: wrap; gap: var(--space-sm);">
       <p style="font-size: 0.85rem; color: var(--text-muted); margin: 0;">
-        استورد ملف دور النشر (PDF متعدد الأعمدة أو CSV) ليتم قراءته وتصنيفه تلقائياً، أو أضف دور النشر المفضلة يدوياً.
+        دليل المعرض الكامل محفوظ <strong>أوفلاين</strong> (${formatNumber(publishers.length)} دار نشر في 6 صالات) • اضغط ⭐ لتمييز أي دار كمفضلة.
       </p>
       <div style="display: flex; gap: var(--space-xs); flex-wrap: wrap;">
         <button class="btn btn-sm btn-brass" id="btn-import-publishers-file">📥 استيراد ملف (PDF / CSV)</button>
@@ -381,8 +411,17 @@ function renderPublishersSubTab(publishers) {
 
     ${publishers.length > 0 ? `
       <div style="display: flex; flex-direction: column; gap: var(--space-sm); margin-bottom: var(--space-md);">
-        <input type="text" id="pub-search-input" class="form-control btn-sm" placeholder="🔍 ابحث عن دار نشر أو رقم جناح..." value="${escapeHtml(pubSearchQuery)}">
+        <div style="display: flex; gap: var(--space-sm); flex-wrap: wrap;">
+          <input type="text" id="pub-search-input" class="form-control btn-sm" style="flex: 1; min-width: 200px;" placeholder="🔍 ابحث باسم الدار، رقم الجناح (مثل B5)، الدولة، أو التخصص..." value="${escapeHtml(pubSearchQuery)}">
+          <select id="pub-hall-filter" class="form-control btn-sm" style="width: auto;">
+            <option value="all" ${pubHallFilter === 'all' ? 'selected' : ''}>كل الصالات (1–6)</option>
+            ${HALL_OPTIONS.map(h => `<option value="${h.id}" ${pubHallFilter === h.id ? 'selected' : ''}>${h.label}</option>`).join('')}
+          </select>
+        </div>
         <div class="filter-chips-row">
+          <button class="filter-chip ${pubCatFilter === 'featured' ? 'active' : ''}" data-pubcat="featured" style="${pubCatFilter === 'featured' ? '' : 'border-color: var(--accent-gold); color: var(--accent-gold);'}">
+            ⭐ الأشهر والمفضلة (${formatNumber(featuredCount)})
+          </button>
           <button class="filter-chip ${pubCatFilter === 'all' ? 'active' : ''}" data-pubcat="all">
             الكل (${formatNumber(publishers.length)})
           </button>
@@ -395,32 +434,38 @@ function renderPublishersSubTab(publishers) {
       </div>
     ` : ''}
 
-    ${filteredPubs.length === 0 ? `
+    ${visiblePubs.length === 0 ? `
       <div class="stat-card" style="text-align: center; padding: var(--space-xl); color: var(--text-muted);">
         <div style="font-size: 2.5rem; margin-bottom: var(--space-sm);">🏢</div>
         <h3>${publishers.length === 0 ? 'لم تقم بحفظ دور نشر بعد' : 'لا توجد دور نشر مطابقة للتصنيف أو البحث'}</h3>
-        <p style="font-size: 0.85rem;">اضغط على «📥 استيراد ملف (PDF / CSV)» لقراءة دليل المعرض وتصنيف الدور تلقائياً.</p>
+        <p style="font-size: 0.85rem;">جرّب تغيير الصالة أو الضغط على «الكل» لعرض جميع دور النشر.</p>
       </div>
     ` : `
+      <div style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: var(--space-sm);">
+        عرض ${formatNumber(visiblePubs.length)} من أصل ${formatNumber(sortedPubs.length)} دار نشر
+      </div>
       <div id="publishers-cards-grid" style="display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: var(--space-md);">
-        ${filteredPubs.map((pub) => {
+        ${visiblePubs.map((pub) => {
           const origIdx = publishers.indexOf(pub);
           const hallLabel = HALL_OPTIONS.find(h => h.id === pub.hall)?.label || pub.hall || '';
           const catMeta = getPublisherCategoryMeta(pub.category || classifyPublisher(pub.name, pub.notes));
           return `
-            <div class="stat-card" style="padding: var(--space-md); display: flex; flex-direction: column; justify-content: space-between; border-inline-start: 4px solid ${catMeta.color};">
+            <div class="stat-card" style="padding: var(--space-md); display: flex; flex-direction: column; justify-content: space-between; border-inline-start: 4px solid ${pub.isFeatured ? 'var(--accent-gold)' : catMeta.color};">
               <div>
                 <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-bottom: 6px;">
                   <span class="badge" style="font-size: 0.72rem; background: rgba(255,255,255,0.06); color: ${catMeta.color}; border: 1px solid ${catMeta.color}40;">
                     ${catMeta.label}
                   </span>
+                  <button class="btn btn-sm btn-icon btn-toggle-featured-pub" data-idx="${origIdx}" title="${pub.isFeatured ? 'إزالة من المفضلة' : 'إضافة للأشهر/المفضلة'}" style="font-size: 1rem; color: ${pub.isFeatured ? '#f59e0b' : 'var(--text-muted)'};">
+                    ${pub.isFeatured ? '★' : '☆'}
+                  </button>
                 </div>
                 <h4 style="margin: 0 0 4px 0; color: var(--accent-gold);">🏢 ${escapeHtml(pub.name)}</h4>
                 <div style="font-size: 0.85rem; color: var(--text-primary); margin-bottom: 4px;">
-                  ${hallLabel && pub.hall !== 'unassigned' ? `<span>🏛️ ${escapeHtml(hallLabel)}</span>` : ''}
-                  ${pub.booth ? `<span> • 📍 جناح <strong>${escapeHtml(pub.booth)}</strong></span>` : ''}
+                  ${hallLabel && pub.hall !== 'unassigned' ? `<span>🏛️ <strong>${escapeHtml(hallLabel)}</strong></span>` : ''}
+                  ${pub.booth ? `<span> • 📍 جناح <strong style="color: var(--accent-gold);">${escapeHtml(pub.booth)}</strong></span>` : ''}
                 </div>
-                ${pub.notes ? `<p style="font-size: 0.8rem; color: var(--text-muted); margin: 4px 0 0 0;">${escapeHtml(pub.notes)}</p>` : ''}
+                ${pub.notes ? `<p style="font-size: 0.78rem; color: var(--text-muted); margin: 4px 0 0 0; line-height: 1.4;">${escapeHtml(pub.notes)}</p>` : ''}
               </div>
               <div style="display: flex; justify-content: flex-end; gap: 6px; margin-top: var(--space-sm); padding-top: 6px; border-top: 1px solid var(--border-color-subtle);">
                 <button class="btn btn-sm btn-secondary btn-edit-publisher" data-idx="${origIdx}" title="تعديل">✏️</button>
@@ -430,6 +475,13 @@ function renderPublishersSubTab(publishers) {
           `;
         }).join('')}
       </div>
+      ${sortedPubs.length > visiblePubs.length ? `
+        <div style="text-align: center; margin-top: var(--space-lg);">
+          <button class="btn btn-secondary" id="btn-load-more-pubs">
+            عرض المزيد (${formatNumber(sortedPubs.length - visiblePubs.length)} متبقي)
+          </button>
+        </div>
+      ` : ''}
     `}
   `;
 }
@@ -578,20 +630,6 @@ function attachMainEvents(ctx) {
   attachPlanItemEvents(ctx);
 
   // Publishers events
-  container.querySelector('#pub-search-input')?.addEventListener('input', (e) => {
-    pubSearchQuery = e.target.value;
-    const mount = container.querySelector('#fair-subtab-content');
-    if (mount) {
-      mount.innerHTML = renderPublishersSubTab(config.publishers);
-      attachPublisherSubEvents(ctx);
-      const inp = container.querySelector('#pub-search-input');
-      if (inp) {
-        inp.focus();
-        inp.setSelectionRange(inp.value.length, inp.value.length);
-      }
-    }
-  });
-
   attachPublisherSubEvents(ctx);
 
   // Events schedule handlers
@@ -934,6 +972,20 @@ function attachPublisherSubEvents(ctx) {
   const { container, navigateTo, config } = ctx;
   const rerender = () => renderBookFairView(container, navigateTo);
 
+  container.querySelector('#pub-search-input')?.addEventListener('input', (e) => {
+    pubSearchQuery = e.target.value;
+    pubDisplayLimit = 60;
+    const mount = container.querySelector('#fair-subtab-content');
+    if (mount) {
+      mount.innerHTML = renderPublishersSubTab(config.publishers);
+      attachPublisherSubEvents(ctx);
+      const inp = container.querySelector('#pub-search-input');
+      if (inp) {
+        inp.focus();
+        inp.setSelectionRange(inp.value.length, inp.value.length);
+      }
+    }
+  });
   container.querySelector('#btn-add-publisher')?.addEventListener('click', () => openPublisherModal(ctx, null));
   container.querySelector('#btn-import-publishers-file')?.addEventListener('click', () => openImportPublishersModal(ctx));
   container.querySelector('#btn-export-publishers-csv')?.addEventListener('click', () => {
@@ -952,7 +1004,27 @@ function attachPublisherSubEvents(ctx) {
   container.querySelectorAll('[data-pubcat]').forEach(chip => {
     chip.addEventListener('click', () => {
       pubCatFilter = chip.dataset.pubcat;
+      pubDisplayLimit = 60;
       rerender();
+    });
+  });
+  container.querySelector('#pub-hall-filter')?.addEventListener('change', (e) => {
+    pubHallFilter = e.target.value;
+    pubDisplayLimit = 60;
+    rerender();
+  });
+  container.querySelector('#btn-load-more-pubs')?.addEventListener('click', () => {
+    pubDisplayLimit += 60;
+    rerender();
+  });
+  container.querySelectorAll('.btn-toggle-featured-pub').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const idx = Number(btn.dataset.idx);
+      if (config.publishers[idx]) {
+        config.publishers[idx].isFeatured = !config.publishers[idx].isFeatured;
+        await setSetting('bookFairConfig', config);
+        rerender();
+      }
     });
   });
   container.querySelectorAll('.btn-edit-publisher').forEach(btn => {
