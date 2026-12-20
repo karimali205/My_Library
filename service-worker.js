@@ -1,4 +1,4 @@
-const CACHE_NAME = 'my-library-cache-v2.2.0';
+const CACHE_NAME = 'my-library-cache-v2.3.0';
 
 const ASSETS_TO_CACHE = [
   './',
@@ -13,6 +13,7 @@ const ASSETS_TO_CACHE = [
   './js/app.js',
   './js/db.js',
   './js/data/library-books.js',
+  './js/data/cibf-2027-publishers.js',
   './js/i18n.js',
   './js/themes.js',
   './js/models.js',
